@@ -36,15 +36,20 @@
         in
         {
           default = pkgs.haskellPackages.shellFor {
-            packages = hpkgs: [ hpkgs.distribution-nixpkgs ];
-
-            nativeBuildInputs = with pkgs; [
-              haskell-language-server
-              cabal-install
-              haskellPackages.cabal-gild
+            packages = hpkgs: [
+              hpkgs.distribution-nixpkgs
+              self.packages.${system}.default
             ];
 
-            inputsFrom = [ self.packages.${system}.default ];
+            nativeBuildInputs = with pkgs; [
+              haskellPackages.haskell-language-server
+              haskellPackages.cabal-install
+              haskellPackages.cabal-gild
+              haskellPackages.ghcid
+              just
+            ];
+
+            withHoogle = true;
           };
         }
       );
