@@ -14,9 +14,15 @@ type Parser = Parsec Void T.Text
 main :: IO ()
 main = putStr "hello World"
 
+-- the goal is to parse URIs of the form
+-- scheme:[//[user:password@]host[:port]][/]path[?query][#fragment]
+
 data Uri = Uri
     { uriScheme :: Scheme
     , uriAuthority :: Maybe Authority
+    , uriPath :: FilePath
+    , uriQueryParams :: Maybe [QueryParams]
+    , uriFragment :: Maybe String
     }
     deriving (Eq, Show)
 
@@ -29,6 +35,8 @@ data Scheme
     | SchemeIrc
     | SchemeMailto
     deriving (Eq, Show)
+
+type QueryParams = (String, String)
 
 data Authority = Authority
     { authUser :: Maybe (T.Text, T.Text)
@@ -49,19 +57,43 @@ pScheme =
         , SchemeMailto <$ string "mailto"
         ]
 
+pAuthority :: Parser Authority
+pAuthority = do
+    void (string "//")
+    authUser <- optional . try $ do
+        user <- T.pack <$> some alphaNumChar <?> "username"
+        void (char ':')
+        password <- T.pack <$> some alphaNumChar <?> "password"
+        void (char '@')
+        pure (user, password)
+    authHost <- T.pack <$> some (alphaNumChar <|> char '.') <?> "hostname"
+    authPort <- optional (char ':' *> label "port number" decimal) <?> "port number"
+    pure Authority{..}
+
+pPath :: Parser FilePath
+pPath = some (alphaNumChar <|> char '/' <|> char '.') <?> "path"
+
+pQueryParams :: Parser QueryParams
+pQueryParams = try $ do
+    key <- some alphaNumChar <?> "key"
+    void $ char '='
+    val <- some alphaNumChar <?> "value"
+    void . optional $ char '&'
+    pure (key, val)
+
 pUri :: Parser Uri
-pUri = do
-    uriScheme <- pScheme
-    void (char ':')
-    uriAuthority <- optional . try $ do
-        void (string "//")
-        authUser <- optional . try $ do
-            user <- T.pack <$> some alphaNumChar
-            void (char ':')
-            password <- T.pack <$> some alphaNumChar
-            void (char '@')
-            pure (user, password)
-        authHost <- T.pack <$> some (alphaNumChar)
-        authPort <- optional (char ':' *> decimal)
-        pure Authority{..}
-    pure Uri{..}
+pUri =
+    do
+        uriScheme <- pScheme <?> "scheme"
+        void (char ':')
+        uriAuthority <- optional pAuthority
+        void . optional $ char '/'
+        uriPath <- pPath
+        uriQueryParams <- optional . try $ do
+            void $ char '?'
+            some pQueryParams
+        uriFragment <- optional $ do
+            void $ char '#'
+            some alphaNumChar <?> "fragment"
+        pure Uri{..}
+        <* eof
